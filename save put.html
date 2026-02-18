@@ -1,0 +1,1518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ProPutt — Pose-Controlled Putting</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Rajdhani:wght@300;400;500;600;700&display=swap');
+
+  :root {
+    --gold: #C9A84C;
+    --gold-light: #E8C96A;
+    --green-dark: #1A3A1F;
+    --green-mid: #2D5A35;
+    --green-bright: #3D7A47;
+    --green-fairway: #4A9055;
+    --sky: #87CEEB;
+    --ui-bg: rgba(8,15,10,0.92);
+    --ui-border: rgba(201,168,76,0.3);
+    --text: #F0EDE8;
+    --text-dim: rgba(240,237,232,0.5);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #0A1A0C;
+    font-family: 'Rajdhani', sans-serif;
+    color: var(--text);
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  /* ── MAIN LAYOUT ─────────────────────────────────── */
+  #app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    position: relative;
+  }
+
+  /* ── HEADER ──────────────────────────────────────── */
+  #header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 24px;
+    background: var(--ui-bg);
+    border-bottom: 1px solid var(--ui-border);
+    z-index: 100;
+    flex-shrink: 0;
+  }
+
+  #logo {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 28px;
+    letter-spacing: 4px;
+    color: var(--gold);
+    text-shadow: 0 0 20px rgba(201,168,76,0.4);
+  }
+
+  #logo span { color: var(--text); }
+
+  #score-display {
+    display: flex;
+    gap: 32px;
+    align-items: center;
+  }
+
+  .score-item {
+    text-align: center;
+  }
+
+  .score-label {
+    font-size: 10px;
+    letter-spacing: 2px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+  }
+
+  .score-value {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 26px;
+    color: var(--gold);
+    line-height: 1;
+  }
+
+  /* ── GAME AREA ───────────────────────────────────── */
+  #game-area {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  /* ── GREEN CANVAS WRAPPER ────────────────────────── */
+  #green-wrapper {
+    flex: 1;
+    position: relative;
+    background: linear-gradient(180deg, #87CEEB 0%, #B0D8E8 40%, #2D5A35 40%);
+  }
+
+  #green-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  /* ── RIGHT PANEL ─────────────────────────────────── */
+  #right-panel {
+    width: 280px;
+    background: var(--ui-bg);
+    border-left: 1px solid var(--ui-border);
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  /* ── CAMERA FEED ─────────────────────────────────── */
+  #cam-section {
+    position: relative;
+    background: #000;
+    border-bottom: 1px solid var(--ui-border);
+  }
+
+  #video {
+    width: 100%;
+    display: block;
+    transform: scaleX(-1);
+    opacity: 0.85;
+  }
+
+  #pose-canvas {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%;
+    height: 100%;
+    transform: scaleX(-1);
+  }
+
+  #cam-label {
+    position: absolute;
+    top: 8px; left: 8px;
+    font-size: 10px;
+    letter-spacing: 2px;
+    color: var(--gold);
+    background: rgba(0,0,0,0.6);
+    padding: 3px 8px;
+    border-left: 2px solid var(--gold);
+  }
+
+  /* ── METRICS ─────────────────────────────────────── */
+  #metrics {
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    flex: 1;
+  }
+
+  .metric-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .metric-label {
+    font-size: 9px;
+    letter-spacing: 2px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+  }
+
+  .metric-bar-wrap {
+    height: 6px;
+    background: rgba(255,255,255,0.08);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+
+  .metric-bar {
+    height: 100%;
+    border-radius: 3px;
+    transition: width 0.05s linear;
+  }
+
+  .bar-power { background: linear-gradient(90deg, #2ecc71, #C9A84C, #e74c3c); }
+  .bar-aim   { background: linear-gradient(90deg, var(--gold-light), var(--gold)); }
+  .bar-tempo { background: linear-gradient(90deg, #3498db, #9b59b6); }
+
+  .metric-val {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 20px;
+    color: var(--text);
+    line-height: 1;
+  }
+
+  /* ── STROKE STATE ────────────────────────────────── */
+  #stroke-state {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    border-top: 1px solid var(--ui-border);
+    border-bottom: 1px solid var(--ui-border);
+  }
+
+  #state-dot {
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    background: #2ecc71;
+    box-shadow: 0 0 8px #2ecc71;
+    transition: background 0.2s, box-shadow 0.2s;
+  }
+
+  #state-dot.backswing { background: #e67e22; box-shadow: 0 0 8px #e67e22; }
+  #state-dot.stroke    { background: #e74c3c; box-shadow: 0 0 12px #e74c3c; }
+
+  #state-text {
+    font-size: 13px;
+    letter-spacing: 1px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  /* ── CONTROLS ────────────────────────────────────── */
+  #controls {
+    padding: 12px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  #no-camera-msg {
+    position: absolute;
+    inset: 0;
+    background: rgba(8,15,10,0.97);
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 300;
+    gap: 16px;
+    text-align: center;
+    padding: 32px;
+  }
+
+  #no-camera-msg .icon { font-size: 48px; }
+  #no-camera-msg h2 { font-family: 'Bebas Neue', sans-serif; font-size: 32px; color: var(--gold); letter-spacing: 3px; }
+  #no-camera-msg p { color: var(--text-dim); font-size: 15px; line-height: 1.7; max-width: 340px; }
+
+  .btn {
+    font-family: 'Rajdhani', sans-serif;
+    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    padding: 10px 16px;
+    border: 1px solid var(--ui-border);
+    background: rgba(201,168,76,0.08);
+    color: var(--gold);
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+
+  .btn:hover { background: rgba(201,168,76,0.18); border-color: var(--gold); }
+  .btn.primary { background: var(--gold); color: #0A1A0C; border-color: var(--gold); }
+  .btn.primary:hover { background: var(--gold-light); }
+
+  /* ── OVERLAYS ────────────────────────────────────── */
+  #message-overlay {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+    pointer-events: none;
+    z-index: 50;
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+
+  #message-overlay.show { opacity: 1; }
+
+  #message-text {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 64px;
+    color: var(--gold);
+    text-shadow: 0 0 40px rgba(201,168,76,0.6), 2px 2px 0 rgba(0,0,0,0.8);
+    letter-spacing: 6px;
+    line-height: 1;
+  }
+
+  #message-sub {
+    font-size: 18px;
+    color: var(--text);
+    letter-spacing: 3px;
+    margin-top: 8px;
+  }
+
+  /* ── DISTANCE BADGE ──────────────────────────────── */
+  #distance-badge {
+    position: absolute;
+    top: 20px;
+    left: 20px;
+    background: var(--ui-bg);
+    border: 1px solid var(--ui-border);
+    padding: 10px 16px;
+  }
+
+  #dist-label { font-size: 9px; letter-spacing: 2px; color: var(--text-dim); }
+  #dist-val { font-family: 'Bebas Neue', sans-serif; font-size: 32px; color: var(--gold); line-height: 1; }
+  #dist-unit { font-size: 11px; color: var(--text-dim); }
+
+  /* ── PUTT RESULT ─────────────────────────────────── */
+  #result-toast {
+    position: absolute;
+    bottom: 30px;
+    left: 50%;
+    transform: translateX(-50%) translateY(20px);
+    background: var(--ui-bg);
+    border: 1px solid var(--gold);
+    padding: 12px 28px;
+    text-align: center;
+    opacity: 0;
+    transition: all 0.4s cubic-bezier(0.34,1.56,0.64,1);
+    pointer-events: none;
+  }
+
+  #result-toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  #result-type {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 28px;
+    color: var(--gold);
+    letter-spacing: 3px;
+  }
+
+  #result-detail { font-size: 12px; color: var(--text-dim); letter-spacing: 1px; }
+
+  /* ── WIND INDICATOR ──────────────────────────────── */
+  #wind-indicator {
+    position: absolute;
+    top: 20px;
+    right: 20px;
+    background: var(--ui-bg);
+    border: 1px solid var(--ui-border);
+    padding: 10px 14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  #wind-arrow {
+    font-size: 22px;
+    transition: transform 0.5s;
+  }
+
+  #wind-info { font-size: 11px; }
+  #wind-speed { font-family: 'Bebas Neue', sans-serif; font-size: 20px; color: var(--gold); display: block; line-height: 1; }
+
+  /* ── STARTUP SCREEN ──────────────────────────────── */
+  #startup {
+    position: absolute;
+    inset: 0;
+    background: rgba(8,15,10,0.97);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 200;
+    gap: 24px;
+  }
+
+  #startup-logo {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 72px;
+    letter-spacing: 10px;
+    color: var(--gold);
+    text-shadow: 0 0 60px rgba(201,168,76,0.5);
+  }
+
+  #startup-sub {
+    font-size: 16px;
+    letter-spacing: 4px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+  }
+
+  #startup-instructions {
+    max-width: 400px;
+    text-align: center;
+    font-size: 15px;
+    color: var(--text-dim);
+    line-height: 1.7;
+    border: 1px solid var(--ui-border);
+    padding: 20px 24px;
+  }
+
+  #startup-instructions strong { color: var(--gold); font-weight: 700; }
+
+  #cam-status {
+    font-size: 13px;
+    letter-spacing: 1px;
+    color: #2ecc71;
+  }
+</style>
+</head>
+<body>
+
+<div id="app">
+
+  <!-- Header -->
+  <div id="header">
+    <div id="logo">Pro<span>Putt</span></div>
+    <div id="score-display">
+      <div class="score-item">
+        <div class="score-label">Hole</div>
+        <div class="score-value" id="hole-num">1</div>
+      </div>
+      <div class="score-item">
+        <div class="score-label">Par</div>
+        <div class="score-value" id="par-num">3</div>
+      </div>
+      <div class="score-item">
+        <div class="score-label">Putts</div>
+        <div class="score-value" id="putt-count">0</div>
+      </div>
+      <div class="score-item">
+        <div class="score-label">Score</div>
+        <div class="score-value" id="total-score" style="color: #2ecc71">E</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main game area -->
+  <div id="game-area">
+
+    <!-- No camera blocker -->
+    <div id="no-camera-msg">
+      <div class="icon">📷</div>
+      <h2>Camera Required</h2>
+      <p>ProPutt uses your camera to track your body movements in real time. Please allow camera access and reload the page to play.</p>
+      <button class="btn primary" onclick="location.reload()">Retry Camera Access</button>
+    </div>
+
+    <!-- Green -->
+    <div id="green-wrapper">
+      <canvas id="green-canvas"></canvas>
+
+      <!-- Distance badge -->
+      <div id="distance-badge">
+        <div id="dist-label">Distance to Pin</div>
+        <div id="dist-val">24</div>
+        <div id="dist-unit">FEET</div>
+      </div>
+
+      <!-- Wind -->
+      <div id="wind-indicator">
+        <div id="wind-arrow">→</div>
+        <div id="wind-info">
+          <span id="wind-speed">2.1</span>
+          <span style="font-size:10px; color:var(--text-dim)">MPH</span>
+        </div>
+      </div>
+
+      <!-- Message overlay -->
+      <div id="message-overlay">
+        <div id="message-text">BIRDIE!</div>
+        <div id="message-sub">Outstanding Putt</div>
+      </div>
+
+      <!-- Result toast -->
+      <div id="result-toast">
+        <div id="result-type">IN THE HOLE!</div>
+        <div id="result-detail">Power: 68% · Aim: +2°</div>
+      </div>
+    </div>
+
+    <!-- Right panel -->
+    <div id="right-panel">
+
+      <!-- Camera -->
+      <div id="cam-section">
+        <video id="video" autoplay muted playsinline></video>
+        <canvas id="pose-canvas"></canvas>
+        <div id="cam-label">LIVE POSE</div>
+      </div>
+
+      <!-- Stroke state -->
+      <div id="stroke-state">
+        <div id="state-dot"></div>
+        <div id="state-text">ADDRESS POSITION</div>
+      </div>
+
+      <!-- Metrics -->
+      <div id="metrics">
+
+        <div class="metric-row">
+          <div class="metric-label">Swing Power</div>
+          <div class="metric-bar-wrap"><div class="metric-bar bar-power" id="bar-power" style="width:0%"></div></div>
+          <div class="metric-val" id="val-power">0%</div>
+        </div>
+
+        <div class="metric-row">
+          <div class="metric-label">Aim Direction</div>
+          <div class="metric-bar-wrap"><div class="metric-bar bar-aim" id="bar-aim" style="width:50%"></div></div>
+          <div class="metric-val" id="val-aim">0°</div>
+        </div>
+
+        <div class="metric-row">
+          <div class="metric-label">Stroke Tempo</div>
+          <div class="metric-bar-wrap"><div class="metric-bar bar-tempo" id="bar-tempo" style="width:0%"></div></div>
+          <div class="metric-val" id="val-tempo">—</div>
+        </div>
+
+        <div class="metric-row">
+          <div class="metric-label">Alignment</div>
+          <div class="metric-bar-wrap"><div class="metric-bar bar-aim" id="bar-align" style="width:50%"></div></div>
+          <div class="metric-val" id="val-align">0°</div>
+        </div>
+
+      </div>
+
+      <!-- Controls -->
+      <div id="controls">
+        <button class="btn primary" onclick="nextHole()">Next Hole →</button>
+        <button class="btn" onclick="resetBall()">Reset Ball</button>
+      </div>
+
+    </div>
+  </div>
+
+</div>
+
+<!-- Startup -->
+<div id="startup">
+  <div id="startup-logo">ProPutt</div>
+  <div id="startup-sub">Pose-Controlled Putting Simulation</div>
+  <div id="startup-instructions">
+    Stand so your <strong>full upper body</strong> is visible.<br><br>
+    Take a <strong>putting stance</strong> and swing your arm naturally —<br>
+    backswing controls power, follow-through fires the putt.<br><br>
+    <strong>Shoulder alignment</strong> controls your aim direction.
+  </div>
+  <div id="cam-status">Requesting camera access...</div>
+  <button class="btn primary" id="start-btn" style="display:none; margin-top:8px;" onclick="startGame()">START PUTTING</button>
+</div>
+
+
+<!-- MediaPipe -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+
+<script>
+// ─────────────────────────────────────────────────────────────────
+// CONSTANTS & GAME STATE
+// ─────────────────────────────────────────────────────────────────
+
+const canvas = document.getElementById('green-canvas');
+const ctx = canvas.getContext('2d');
+const poseCanvas = document.getElementById('pose-canvas');
+const poseCtx = poseCanvas.getContext('2d');
+
+const GRAVITY = 0;          // top-down view — no gravity
+const FRICTION = 0.985;     // rolling friction per frame
+const SLOPE_STRENGTH = 0.0006;
+const HOLE_RADIUS = 14;
+const BALL_RADIUS = 7;
+
+const state = {
+  ball: { x: 0, y: 0, vx: 0, vy: 0, rolling: false, inHole: false, trail: [] },
+  hole: { x: 0, y: 0 },
+  avatar: { x: 0, y: 0 },
+  green: { width: 0, height: 0, slope: { x: 0, y: 0 }, contours: [] },
+  game: {
+    putts: 0, totalScore: 0, hole: 1, par: 3,
+    phase: 'address', // address | backswing | stroke | rolling | scored
+    aimAngle: 0,
+    power: 0,
+    peakPower: 0,
+    lastPowerForDisplay: 0,
+    tempo: 0,
+    tempoSamples: [],
+    strokeFired: false,
+    simMode: false,
+    wind: { speed: 0, angle: 0 }
+  }
+};
+
+// ─────────────────────────────────────────────────────────────────
+// POSE TRACKING STATE
+// ─────────────────────────────────────────────────────────────────
+
+const pose_state = {
+  elbowAngleHistory: [],
+  wristYHistory: [],
+  shoulderAngle: 0,
+  elbowAngle: 180,
+  prevElbowAngle: 180,
+  backswingPeak: 0,
+  phase: 'address', // address | backswing | followthrough
+  frameCount: 0,
+  lastStrokeTime: 0,
+  landmarks: null
+};
+
+// ─────────────────────────────────────────────────────────────────
+// GEOMETRY HELPERS
+// ─────────────────────────────────────────────────────────────────
+
+function angleBetween(a, b, c) {
+  const ab = { x: b.x - a.x, y: b.y - a.y };
+  const cb = { x: b.x - c.x, y: b.y - c.y };
+  const dot = ab.x * cb.x + ab.y * cb.y;
+  const magAB = Math.sqrt(ab.x**2 + ab.y**2);
+  const magCB = Math.sqrt(cb.x**2 + cb.y**2);
+  if (magAB === 0 || magCB === 0) return 180;
+  const cos = Math.max(-1, Math.min(1, dot / (magAB * magCB)));
+  return Math.acos(cos) * 180 / Math.PI;
+}
+
+function dist(a, b) {
+  return Math.sqrt((a.x - b.x)**2 + (a.y - b.y)**2);
+}
+
+// ─────────────────────────────────────────────────────────────────
+// GREEN GENERATION
+// ─────────────────────────────────────────────────────────────────
+
+function generateGreen() {
+  const W = canvas.width;
+  const H = canvas.height;
+
+  // Random slope
+  const slopeAngle = Math.random() * Math.PI * 2;
+  const slopeStrength = (Math.random() * 0.4 + 0.1) * SLOPE_STRENGTH;
+  state.green.slope.x = Math.cos(slopeAngle) * slopeStrength;
+  state.green.slope.y = Math.sin(slopeAngle) * slopeStrength;
+
+  // Avatar near bottom center
+  state.avatar.x = W * 0.5;
+  state.avatar.y = H * 0.82;
+
+  // Ball at avatar's feet
+  state.ball.x = W * 0.5;
+  state.ball.y = H * 0.72;
+  state.ball.vx = 0;
+  state.ball.vy = 0;
+  state.ball.rolling = false;
+  state.ball.inHole = false;
+  state.ball.trail = [];
+
+  // Hole somewhere in upper half
+  state.hole.x = W * (0.3 + Math.random() * 0.4);
+  state.hole.y = H * (0.15 + Math.random() * 0.3);
+
+  // Wind
+  state.game.wind.angle = Math.random() * Math.PI * 2;
+  state.game.wind.speed = Math.random() * 4;
+  document.getElementById('wind-speed').textContent = state.game.wind.speed.toFixed(1);
+  document.getElementById('wind-arrow').style.transform = `rotate(${state.game.wind.angle * 180/Math.PI}deg)`;
+
+  updateDistanceDisplay();
+  generateContours();
+}
+
+function generateContours() {
+  // Gentle undulating contour lines for visual depth
+  state.green.contours = [];
+  for (let i = 0; i < 6; i++) {
+    state.green.contours.push({
+      yFrac: 0.15 + i * 0.14,
+      amplitude: 8 + Math.random() * 20,
+      frequency: 0.005 + Math.random() * 0.008,
+      phase: Math.random() * Math.PI * 2
+    });
+  }
+}
+
+function updateDistanceDisplay() {
+  const ballFeet = dist(state.ball, state.hole) / 12; // scale px to "feet"
+  document.getElementById('dist-val').textContent = Math.round(ballFeet);
+}
+
+// ─────────────────────────────────────────────────────────────────
+// RENDERING
+// ─────────────────────────────────────────────────────────────────
+
+function renderFrame() {
+  const W = canvas.width;
+  const H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+
+  drawSky(W, H);
+  drawGreen(W, H);
+  drawContours(W, H);
+  drawSlopeIndicator(W, H);
+  drawHole();
+  drawAimLine();
+  drawBallTrail();
+  drawBall();
+  drawAvatar();
+  drawPutter();
+}
+
+function drawSky(W, H) {
+  const skyH = H * 0.22;
+  const grad = ctx.createLinearGradient(0, 0, 0, skyH);
+  grad.addColorStop(0, '#4A90D9');
+  grad.addColorStop(0.5, '#87CEEB');
+  grad.addColorStop(1, '#B8E4F7');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, skyH);
+
+  // Distant trees silhouette
+  ctx.fillStyle = '#2D5A35';
+  for (let x = 0; x < W; x += 40) {
+    const h = 20 + Math.sin(x * 0.05) * 10 + Math.sin(x * 0.02 + 1.3) * 8;
+    ctx.beginPath();
+    ctx.moveTo(x, skyH);
+    ctx.lineTo(x + 20, skyH - h);
+    ctx.lineTo(x + 40, skyH);
+    ctx.fill();
+  }
+}
+
+function drawGreen(W, H) {
+  const skyH = H * 0.22;
+
+  // Fringe (slightly darker rim)
+  const fringeGrad = ctx.createLinearGradient(0, skyH, 0, H);
+  fringeGrad.addColorStop(0, '#3A6E42');
+  fringeGrad.addColorStop(0.3, '#2D5A35');
+  fringeGrad.addColorStop(1, '#1A3A1F');
+  ctx.fillStyle = fringeGrad;
+  ctx.fillRect(0, skyH, W, H - skyH);
+
+  // Green surface (mowed stripes)
+  for (let i = 0; i < W; i += 28) {
+    const stripe = ctx.createLinearGradient(i, skyH, i + 28, skyH);
+    stripe.addColorStop(0, 'rgba(61,122,71,0.6)');
+    stripe.addColorStop(0.5, 'rgba(74,144,85,0.6)');
+    stripe.addColorStop(1, 'rgba(61,122,71,0.6)');
+    ctx.fillStyle = stripe;
+    ctx.fillRect(i, skyH, 28, H - skyH);
+  }
+
+  // Slight vignette at edges
+  const vign = ctx.createRadialGradient(W/2, H*0.6, W*0.1, W/2, H*0.6, W*0.7);
+  vign.addColorStop(0, 'rgba(0,0,0,0)');
+  vign.addColorStop(1, 'rgba(0,0,0,0.25)');
+  ctx.fillStyle = vign;
+  ctx.fillRect(0, skyH, W, H - skyH);
+}
+
+function drawContours(W, H) {
+  ctx.save();
+  ctx.globalAlpha = 0.15;
+  ctx.strokeStyle = '#8BC99A';
+  ctx.lineWidth = 1;
+  state.green.contours.forEach(c => {
+    ctx.beginPath();
+    for (let x = 0; x <= W; x += 4) {
+      const y = c.yFrac * H + Math.sin(x * c.frequency + c.phase) * c.amplitude;
+      x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  });
+  ctx.restore();
+}
+
+function drawSlopeIndicator(W, H) {
+  const sx = state.green.slope.x;
+  const sy = state.green.slope.y;
+  const mag = Math.sqrt(sx**2 + sy**2);
+  if (mag < 0.00001) return;
+
+  // Arrow showing slope direction
+  const cx = 80, cy = H * 0.5;
+  const len = mag / SLOPE_STRENGTH * 30;
+  const angle = Math.atan2(sy, sx);
+
+  ctx.save();
+  ctx.globalAlpha = 0.5;
+  ctx.strokeStyle = '#E8C96A';
+  ctx.fillStyle = '#E8C96A';
+  ctx.lineWidth = 2;
+  ctx.translate(cx, cy);
+  ctx.rotate(angle);
+  ctx.beginPath();
+  ctx.moveTo(-len, 0);
+  ctx.lineTo(len, 0);
+  ctx.lineTo(len - 8, -5);
+  ctx.moveTo(len, 0);
+  ctx.lineTo(len - 8, 5);
+  ctx.stroke();
+
+  ctx.font = '10px Rajdhani';
+  ctx.fillText('BREAK', -18, 18);
+  ctx.restore();
+}
+
+function drawHole() {
+  const hx = state.hole.x, hy = state.hole.y;
+
+  // Shadow
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.5)';
+  ctx.shadowBlur = 8;
+  ctx.fillStyle = '#0D1A0F';
+  ctx.beginPath();
+  ctx.ellipse(hx, hy, HOLE_RADIUS, HOLE_RADIUS * 0.7, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Hole rim
+  ctx.strokeStyle = '#1A2E1C';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(hx, hy, HOLE_RADIUS, HOLE_RADIUS * 0.7, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Flag pole
+  ctx.strokeStyle = '#888';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(hx, hy - 2);
+  ctx.lineTo(hx, hy - 50);
+  ctx.stroke();
+
+  // Flag
+  const flagAnim = Math.sin(Date.now() * 0.003) * 3;
+  ctx.fillStyle = '#E74C3C';
+  ctx.beginPath();
+  ctx.moveTo(hx, hy - 50);
+  ctx.lineTo(hx + 18 + flagAnim, hy - 42);
+  ctx.lineTo(hx, hy - 35);
+  ctx.fill();
+
+  // Pin number
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 10px Rajdhani';
+  ctx.textAlign = 'center';
+  ctx.fillText(state.game.hole, hx + 9 + flagAnim/2, hy - 41);
+  ctx.textAlign = 'left';
+}
+
+function drawAimLine() {
+  if (state.ball.rolling || state.ball.inHole) return;
+
+  const bx = state.ball.x, by = state.ball.y;
+  const angle = state.game.aimAngle;
+  const len = 120;
+
+  ctx.save();
+  ctx.globalAlpha = 0.5;
+  ctx.setLineDash([6, 6]);
+  ctx.strokeStyle = '#E8C96A';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(bx, by);
+  ctx.lineTo(bx + Math.cos(angle) * len, by + Math.sin(angle) * len);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Arrowhead
+  ctx.fillStyle = '#E8C96A';
+  const ax = bx + Math.cos(angle) * len;
+  const ay = by + Math.sin(angle) * len;
+  ctx.translate(ax, ay);
+  ctx.rotate(angle);
+  ctx.beginPath();
+  ctx.moveTo(6, 0);
+  ctx.lineTo(-4, -4);
+  ctx.lineTo(-4, 4);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawBallTrail() {
+  const trail = state.ball.trail;
+  if (trail.length < 2) return;
+
+  for (let i = 1; i < trail.length; i++) {
+    const alpha = (i / trail.length) * 0.5;
+    const size = (i / trail.length) * 3;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = '#E8C96A';
+    ctx.beginPath();
+    ctx.arc(trail[i].x, trail[i].y, size, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawBall() {
+  if (state.ball.inHole) return;
+  const bx = state.ball.x, by = state.ball.y;
+
+  // Shadow
+  ctx.save();
+  ctx.globalAlpha = 0.4;
+  ctx.fillStyle = '#000';
+  ctx.beginPath();
+  ctx.ellipse(bx + 3, by + 4, BALL_RADIUS * 0.9, BALL_RADIUS * 0.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Ball body
+  const ballGrad = ctx.createRadialGradient(bx - 2, by - 2, 1, bx, by, BALL_RADIUS);
+  ballGrad.addColorStop(0, '#FFFFFF');
+  ballGrad.addColorStop(0.4, '#F0F0F0');
+  ballGrad.addColorStop(1, '#C8C8C8');
+  ctx.fillStyle = ballGrad;
+  ctx.beginPath();
+  ctx.arc(bx, by, BALL_RADIUS, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Dimple hint
+  ctx.strokeStyle = 'rgba(180,180,180,0.3)';
+  ctx.lineWidth = 0.5;
+  ctx.beginPath();
+  ctx.arc(bx, by, BALL_RADIUS * 0.7, 0, Math.PI * 2);
+  ctx.stroke();
+}
+
+function drawAvatar() {
+  const ax = state.avatar.x, ay = state.avatar.y;
+  const scale = 1;
+
+  ctx.save();
+  ctx.translate(ax, ay);
+
+  // Shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  ctx.beginPath();
+  ctx.ellipse(0, 8, 18, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Legs
+  ctx.fillStyle = '#1A2B4A';
+  ctx.fillRect(-12, 0, 10, 28);
+  ctx.fillRect(2, 0, 10, 28);
+
+  // Shoes
+  ctx.fillStyle = '#2C1810';
+  ctx.fillRect(-14, 24, 12, 6);
+  ctx.fillRect(2, 24, 12, 6);
+
+  // Shirt
+  const shirtGrad = ctx.createLinearGradient(-14, -30, 14, -30);
+  shirtGrad.addColorStop(0, '#C9A84C');
+  shirtGrad.addColorStop(1, '#A87830');
+  ctx.fillStyle = shirtGrad;
+  ctx.fillRect(-14, -30, 28, 30);
+
+  // Collar
+  ctx.fillStyle = '#1A2B4A';
+  ctx.fillRect(-6, -30, 12, 8);
+
+  // Head
+  ctx.fillStyle = '#D4A574';
+  ctx.beginPath();
+  ctx.ellipse(0, -38, 11, 13, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Cap
+  ctx.fillStyle = '#1A2B4A';
+  ctx.fillRect(-13, -49, 26, 8);
+  ctx.fillRect(-2, -57, 14, 10);
+
+  // Left arm (static)
+  ctx.fillStyle = '#C9A84C';
+  ctx.save();
+  ctx.translate(-14, -25);
+  ctx.rotate(0.2);
+  ctx.fillRect(-5, 0, 9, 28);
+  ctx.fillStyle = '#D4A574';
+  ctx.fillRect(-5, 26, 9, 8);
+  ctx.restore();
+
+  ctx.restore();
+}
+
+function drawPutter() {
+  if (state.ball.inHole) return;
+  const ax = state.avatar.x, ay = state.avatar.y;
+
+  // Right arm + putter following the stroke phase
+  let armAngle = 0.1;
+
+  if (state.game.phase === 'backswing') {
+    // Animate backswing based on power level
+    armAngle = 0.1 - (state.game.power * 0.8);
+  } else if (state.game.phase === 'stroke') {
+    armAngle = 0.1 + 0.3; // follow-through
+  }
+
+  ctx.save();
+  ctx.translate(ax + 14, ay - 25);
+  ctx.rotate(armAngle);
+
+  // Arm
+  ctx.fillStyle = '#C9A84C';
+  ctx.fillRect(-4, 0, 9, 28);
+  ctx.fillStyle = '#D4A574';
+  ctx.fillRect(-4, 26, 9, 8);
+
+  // Putter grip
+  ctx.fillStyle = '#555';
+  ctx.fillRect(-3, 32, 6, 30);
+
+  // Putter shaft
+  ctx.fillStyle = '#AAA';
+  ctx.fillRect(-1.5, 62, 3, 28);
+
+  // Putter head
+  ctx.fillStyle = '#888';
+  ctx.fillRect(-12, 88, 24, 6);
+  ctx.fillStyle = '#999';
+  ctx.fillRect(-12, 88, 24, 3);
+
+  ctx.restore();
+}
+
+// ─────────────────────────────────────────────────────────────────
+// PHYSICS UPDATE
+// ─────────────────────────────────────────────────────────────────
+
+function physicsStep() {
+  if (!state.ball.rolling || state.ball.inHole) return;
+
+  const b = state.ball;
+
+  // Wind effect (gentle)
+  const windForce = state.game.wind.speed * 0.00008;
+  b.vx += Math.cos(state.game.wind.angle) * windForce;
+  b.vy += Math.sin(state.game.wind.angle) * windForce;
+
+  // Slope effect
+  b.vx += state.green.slope.x;
+  b.vy += state.green.slope.y;
+
+  // Friction
+  b.vx *= FRICTION;
+  b.vy *= FRICTION;
+
+  // Update position
+  b.x += b.vx;
+  b.y += b.vy;
+
+  // Trail
+  b.trail.push({ x: b.x, y: b.y });
+  if (b.trail.length > 60) b.trail.shift();
+
+  // Boundary bounce
+  if (b.x < BALL_RADIUS) { b.x = BALL_RADIUS; b.vx *= -0.4; }
+  if (b.x > canvas.width - BALL_RADIUS) { b.x = canvas.width - BALL_RADIUS; b.vx *= -0.4; }
+  if (b.y < BALL_RADIUS) { b.y = BALL_RADIUS; b.vy *= -0.4; }
+  if (b.y > canvas.height - BALL_RADIUS) { b.y = canvas.height - BALL_RADIUS; b.vy *= -0.4; }
+
+  // Check hole
+  const dToHole = dist(b, state.hole);
+  const speed = Math.sqrt(b.vx**2 + b.vy**2);
+
+  if (dToHole < HOLE_RADIUS * 0.8 && speed < 5) {
+    // Ball drops in!
+    b.inHole = true;
+    b.rolling = false;
+    onBallHoled();
+    return;
+  }
+
+  // Near hole — gravity pull for near misses
+  if (dToHole < HOLE_RADIUS * 2) {
+    const pull = 0.05;
+    b.vx += (state.hole.x - b.x) / dToHole * pull;
+    b.vy += (state.hole.y - b.y) / dToHole * pull;
+  }
+
+  // Stop when very slow
+  if (speed < 0.05) {
+    b.rolling = false;
+    b.vx = 0; b.vy = 0;
+    state.game.phase = 'address';
+    updateStateDisplay('address');
+    updateDistanceDisplay();
+  }
+
+  updateDistanceDisplay();
+}
+
+// ─────────────────────────────────────────────────────────────────
+// PUTT EXECUTION
+// ─────────────────────────────────────────────────────────────────
+
+function firePutt(power, aimAngle, tempo) {
+  if (state.ball.rolling || state.ball.inHole) return;
+
+  state.game.putts++;
+  document.getElementById('putt-count').textContent = state.game.putts;
+
+  // Max speed = 14 px/frame
+  const speed = power * 14;
+
+  state.ball.vx = Math.cos(aimAngle) * speed;
+  state.ball.vy = Math.sin(aimAngle) * speed;
+  state.ball.rolling = true;
+  state.ball.trail = [];
+
+  // Smooth stroke adds straight-line accuracy
+  // Jittery stroke adds random offset
+  const accuracy = Math.min(1, tempo);
+  const spread = (1 - accuracy) * 0.15;
+  const noise = (Math.random() - 0.5) * spread;
+  state.ball.vx += Math.cos(aimAngle + Math.PI/2) * noise * speed;
+  state.ball.vy += Math.sin(aimAngle + Math.PI/2) * noise * speed;
+
+  state.game.phase = 'rolling';
+  updateStateDisplay('stroke');
+
+  // Brief stroke animation
+  setTimeout(() => {
+    state.game.phase = 'rolling';
+    updateStateDisplay('address');
+  }, 400);
+
+  // Update display
+  document.getElementById('val-power').textContent = Math.round(power * 100) + '%';
+  document.getElementById('val-tempo').textContent = tempo > 0.7 ? 'SMOOTH' : tempo > 0.4 ? 'FAIR' : 'QUICK';
+  document.getElementById('result-detail').textContent =
+    `Power: ${Math.round(power * 100)}% · Aim: ${Math.round((aimAngle - getIdealAngle()) * 180 / Math.PI)}°`;
+
+  state.game.lastPowerForDisplay = power;
+  state.game.strokeFired = false;
+}
+
+function getIdealAngle() {
+  return Math.atan2(state.hole.y - state.ball.y, state.hole.x - state.ball.x);
+}
+
+function onBallHoled() {
+  state.game.phase = 'scored';
+
+  const putts = state.game.putts;
+  const par = state.game.par;
+  const diff = putts - par;
+
+  let label, sub;
+  if (putts === 1)            { label = 'HOLE IN ONE!'; sub = 'Unbelievable!'; }
+  else if (diff <= -2)        { label = 'EAGLE!';       sub = 'Spectacular Putt'; }
+  else if (diff === -1)       { label = 'BIRDIE!';      sub = 'Outstanding Putt'; }
+  else if (diff === 0)        { label = 'PAR';          sub = 'Solid Golf'; }
+  else if (diff === 1)        { label = 'BOGEY';        sub = 'Keep Trying'; }
+  else                        { label = 'DOUBLE+';      sub = 'Tough Hole'; }
+
+  state.game.totalScore += diff;
+  document.getElementById('total-score').textContent =
+    state.game.totalScore === 0 ? 'E' : (state.game.totalScore > 0 ? '+' : '') + state.game.totalScore;
+  document.getElementById('total-score').style.color =
+    state.game.totalScore < 0 ? '#2ecc71' : state.game.totalScore > 0 ? '#e74c3c' : 'var(--gold)';
+
+  // Show message
+  document.getElementById('message-text').textContent = label;
+  document.getElementById('message-sub').textContent = sub;
+  document.getElementById('message-overlay').classList.add('show');
+  document.getElementById('result-type').textContent = 'IN THE HOLE!';
+  document.getElementById('result-toast').classList.add('show');
+
+  setTimeout(() => {
+    document.getElementById('message-overlay').classList.remove('show');
+  }, 2500);
+  setTimeout(() => {
+    document.getElementById('result-toast').classList.remove('show');
+  }, 3500);
+}
+
+// ─────────────────────────────────────────────────────────────────
+// POSE PROCESSING
+// ─────────────────────────────────────────────────────────────────
+
+function processPoseLandmarks(landmarks) {
+  if (!landmarks || landmarks.length < 17) return;
+
+  const W = poseCanvas.width;
+  const H = poseCanvas.height;
+
+  // Key points (MediaPipe indices)
+  const ls = landmarks[11]; // left shoulder
+  const rs = landmarks[12]; // right shoulder
+  const re = landmarks[14]; // right elbow
+  const rw = landmarks[16]; // right wrist
+  const lh = landmarks[23]; // left hip
+  const rh = landmarks[24]; // right hip
+
+  if (!ls || !rs || !re || !rw) return;
+
+  // Convert to pixel space for angle calculation
+  const LSp = { x: ls.x * W, y: ls.y * H };
+  const RSp = { x: rs.x * W, y: rs.y * H };
+  const REp = { x: re.x * W, y: re.y * H };
+  const RWp = { x: rw.x * W, y: rw.y * H };
+
+  // Elbow angle (shoulder → elbow → wrist)
+  const elbow = angleBetween(LSp, REp, RWp);
+  pose_state.prevElbowAngle = pose_state.elbowAngle;
+  pose_state.elbowAngle = elbow;
+  pose_state.elbowAngleHistory.push(elbow);
+  if (pose_state.elbowAngleHistory.length > 20) pose_state.elbowAngleHistory.shift();
+
+  // Shoulder alignment angle (for aim)
+  const shoulderAngle = Math.atan2(RSp.y - LSp.y, RSp.x - LSp.x);
+  pose_state.shoulderAngle = shoulderAngle;
+
+  // Smooth shoulder angle into aim
+  const idealAngle = getIdealAngle();
+  const shoulderOffset = shoulderAngle * 0.4; // map shoulder tilt to aim offset
+  state.game.aimAngle = idealAngle + shoulderOffset;
+
+  // Clamp aim to ±45°
+  const aimDelta = state.game.aimAngle - idealAngle;
+  state.game.aimAngle = idealAngle + Math.max(-Math.PI/4, Math.min(Math.PI/4, aimDelta));
+
+  // Update aim display
+  const aimDeg = (state.game.aimAngle - idealAngle) * 180 / Math.PI;
+  document.getElementById('val-aim').textContent = (aimDeg >= 0 ? '+' : '') + aimDeg.toFixed(1) + '°';
+  document.getElementById('bar-aim').style.width = (50 + aimDeg / 90 * 50) + '%';
+
+  // Alignment quality
+  const alignDeg = shoulderAngle * 180 / Math.PI;
+  document.getElementById('val-align').textContent = (alignDeg >= 0 ? '+' : '') + alignDeg.toFixed(1) + '°';
+  document.getElementById('bar-align').style.width = (50 + alignDeg / 45 * 50) + '%';
+
+  // ── STROKE DETECTION STATE MACHINE ──────────────────
+  const now = Date.now();
+  const timeSinceStroke = now - pose_state.lastStrokeTime;
+
+  if (state.ball.rolling || state.ball.inHole || timeSinceStroke < 1500) return;
+
+  const delta = elbow - pose_state.prevElbowAngle;
+
+  if (state.game.phase === 'address' || state.game.phase === 'rolling') {
+    // Detect backswing: elbow angle increasing (arm pulling back)
+    if (elbow > 150 && delta > 0.5) {
+      state.game.phase = 'backswing';
+      updateStateDisplay('backswing');
+      pose_state.backswingPeak = elbow;
+    }
+  }
+
+  if (state.game.phase === 'backswing') {
+    if (elbow > pose_state.backswingPeak) pose_state.backswingPeak = elbow;
+
+    // Power = how far back they've swung (normalized 160-180° range)
+    const rawPower = Math.max(0, (pose_state.backswingPeak - 160) / 20);
+    state.game.power = Math.min(1, rawPower);
+
+    document.getElementById('bar-power').style.width = (state.game.power * 100) + '%';
+    document.getElementById('val-power').textContent = Math.round(state.game.power * 100) + '%';
+
+    // Track tempo: collect frame timestamps
+    pose_state.tempoSamples.push({ t: now, angle: elbow });
+    if (pose_state.tempoSamples.length > 30) pose_state.tempoSamples.shift();
+
+    // Detect follow-through: elbow rapidly decreasing after backswing
+    if (delta < -2.5 && pose_state.backswingPeak > 158) {
+      // Measure tempo: time from first backswing motion to now
+      const tempoTime = pose_state.tempoSamples.length > 5
+        ? (now - pose_state.tempoSamples[0].t) / 1000
+        : 0.5;
+
+      // Tempo score: smooth = 0.6–1.2s backswing
+      const tempo = Math.max(0, Math.min(1, 1 - Math.abs(tempoTime - 0.8) / 0.8));
+
+      state.game.phase = 'stroke';
+      updateStateDisplay('stroke');
+      pose_state.lastStrokeTime = now;
+
+      // Fire after brief delay for animation
+      setTimeout(() => {
+        firePutt(state.game.power, state.game.aimAngle, tempo);
+        state.game.power = 0;
+        state.game.phase = 'address';
+        pose_state.backswingPeak = 0;
+        pose_state.tempoSamples = [];
+        document.getElementById('bar-power').style.width = '0%';
+      }, 100);
+    }
+  }
+}
+
+function drawPoseSkeleton(landmarks) {
+  if (!landmarks) return;
+
+  const W = poseCanvas.width;
+  const H = poseCanvas.height;
+  poseCtx.clearRect(0, 0, W, H);
+
+  const connections = [
+    [11,12],[11,13],[13,15],[12,14],[14,16],
+    [11,23],[12,24],[23,24],[23,25],[24,26]
+  ];
+
+  poseCtx.strokeStyle = 'rgba(201,168,76,0.7)';
+  poseCtx.lineWidth = 2;
+
+  connections.forEach(([a, b]) => {
+    if (!landmarks[a] || !landmarks[b]) return;
+    if (landmarks[a].visibility < 0.5 || landmarks[b].visibility < 0.5) return;
+    poseCtx.beginPath();
+    poseCtx.moveTo(landmarks[a].x * W, landmarks[a].y * H);
+    poseCtx.lineTo(landmarks[b].x * W, landmarks[b].y * H);
+    poseCtx.stroke();
+  });
+
+  // Draw key joints
+  [11,12,13,14,15,16].forEach(i => {
+    if (!landmarks[i] || landmarks[i].visibility < 0.5) return;
+    poseCtx.fillStyle = i === 14 ? '#E74C3C' : 'rgba(201,168,76,0.9)';
+    poseCtx.beginPath();
+    poseCtx.arc(landmarks[i].x * W, landmarks[i].y * H, 4, 0, Math.PI * 2);
+    poseCtx.fill();
+  });
+
+  // Elbow angle label
+  if (landmarks[14] && landmarks[14].visibility > 0.5) {
+    poseCtx.fillStyle = '#E8C96A';
+    poseCtx.font = '11px Rajdhani';
+    poseCtx.fillText(Math.round(pose_state.elbowAngle) + '°',
+      landmarks[14].x * W + 6, landmarks[14].y * H - 4);
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────
+// UI HELPERS
+// ─────────────────────────────────────────────────────────────────
+
+function updateStateDisplay(phase) {
+  const dot = document.getElementById('state-dot');
+  const text = document.getElementById('state-text');
+  dot.className = '';
+
+  switch(phase) {
+    case 'address':
+      text.textContent = 'ADDRESS POSITION';
+      dot.style.background = '#2ecc71';
+      dot.style.boxShadow = '0 0 8px #2ecc71';
+      break;
+    case 'backswing':
+      text.textContent = 'BACKSWING';
+      dot.classList.add('backswing');
+      break;
+    case 'stroke':
+      text.textContent = 'STROKE FIRED!';
+      dot.classList.add('stroke');
+      break;
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────
+// GAME CONTROL
+// ─────────────────────────────────────────────────────────────────
+
+function nextHole() {
+  state.game.hole++;
+  state.game.putts = 0;
+  state.game.phase = 'address';
+  state.game.par = 3 + Math.floor(Math.random() * 3); // par 3,4,5
+  document.getElementById('hole-num').textContent = state.game.hole;
+  document.getElementById('par-num').textContent = state.game.par;
+  document.getElementById('putt-count').textContent = 0;
+  document.getElementById('message-overlay').classList.remove('show');
+  document.getElementById('result-toast').classList.remove('show');
+  resizeCanvas();
+  generateGreen();
+}
+
+function resetBall() {
+  state.ball.x = state.avatar.x;
+  state.ball.y = state.avatar.y - 80;
+  state.ball.vx = 0;
+  state.ball.vy = 0;
+  state.ball.rolling = false;
+  state.ball.inHole = false;
+  state.ball.trail = [];
+  state.game.phase = 'address';
+  state.game.power = 0;
+  document.getElementById('bar-power').style.width = '0%';
+  updateStateDisplay('address');
+  updateDistanceDisplay();
+}
+
+// ─────────────────────────────────────────────────────────────────
+// MEDIAPIPE SETUP
+// ─────────────────────────────────────────────────────────────────
+
+let mpPose;
+
+async function initPose() {
+  mpPose = new Pose({
+    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
+  });
+
+  mpPose.setOptions({
+    modelComplexity: 1,
+    smoothLandmarks: true,
+    enableSegmentation: false,
+    minDetectionConfidence: 0.6,
+    minTrackingConfidence: 0.6
+  });
+
+  mpPose.onResults((results) => {
+    pose_state.landmarks = results.poseLandmarks || null;
+    drawPoseSkeleton(pose_state.landmarks);
+    if (pose_state.landmarks) processPoseLandmarks(pose_state.landmarks);
+  });
+}
+
+// ─────────────────────────────────────────────────────────────────
+// CAMERA
+// ─────────────────────────────────────────────────────────────────
+
+async function initCamera() {
+  const video = document.getElementById('video');
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 280, height: 210 }, audio: false });
+    video.srcObject = stream;
+    await new Promise(r => video.onloadedmetadata = r);
+    video.play();
+
+    document.getElementById('cam-status').textContent = '✓ Camera Ready';
+    document.getElementById('start-btn').style.display = 'block';
+
+    poseCanvas.width = video.videoWidth || 280;
+    poseCanvas.height = video.videoHeight || 210;
+
+    return true;
+  } catch(e) {
+    document.getElementById('cam-status').textContent = '⚠ Camera access denied';
+    // Show a retry button on startup screen — no sim fallback
+    document.getElementById('start-btn').style.display = 'none';
+    const retryBtn = document.createElement('button');
+    retryBtn.className = 'btn primary';
+    retryBtn.textContent = 'Retry Camera Access';
+    retryBtn.onclick = () => location.reload();
+    document.getElementById('startup').appendChild(retryBtn);
+    return false;
+  }
+}
+
+let cameraRunning = false;
+async function startCamera() {
+  if (cameraRunning) return;
+  cameraRunning = true;
+  const video = document.getElementById('video');
+
+  const processFrame = async () => {
+    if (video.readyState === 4 && mpPose) {
+      await mpPose.send({ image: video });
+    }
+    requestAnimationFrame(processFrame);
+  };
+  processFrame();
+}
+
+// ─────────────────────────────────────────────────────────────────
+// RESIZE
+// ─────────────────────────────────────────────────────────────────
+
+function resizeCanvas() {
+  const wrapper = document.getElementById('green-wrapper');
+  canvas.width = wrapper.clientWidth;
+  canvas.height = wrapper.clientHeight;
+  state.green.width = canvas.width;
+  state.green.height = canvas.height;
+}
+
+// ─────────────────────────────────────────────────────────────────
+// MAIN LOOP
+// ─────────────────────────────────────────────────────────────────
+
+function gameLoop() {
+  physicsStep();
+  renderFrame();
+  requestAnimationFrame(gameLoop);
+}
+
+// ─────────────────────────────────────────────────────────────────
+// STARTUP
+// ─────────────────────────────────────────────────────────────────
+
+function startGame() {
+  document.getElementById('startup').style.display = 'none';
+  startCamera();
+}
+
+async function init() {
+  resizeCanvas();
+  window.addEventListener('resize', () => { resizeCanvas(); generateGreen(); });
+
+  await initPose();
+  await initCamera();
+
+  generateGreen();
+  state.game.aimAngle = getIdealAngle();
+  gameLoop();
+}
+
+init();
+</script>
+</body>
+</html>
